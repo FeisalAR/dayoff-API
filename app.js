@@ -1,3 +1,4 @@
+require("dotenv").config();
 const request = require("request");
 const cheerio = require("cheerio");
 const fs = require("fs");
@@ -6,6 +7,7 @@ const querystring = require("querystring");
 const url = require("url");
 const express = require("express");
 const scraper = require("./services/scraper");
+const { syncCurrentYear } = require("./services/syncHolidays");
 const schedule = require("node-schedule");
 const { promisify } = require("util");
 const readdirAsync = promisify(fs.readdir);
@@ -129,6 +131,56 @@ app.get("/", (req, res) => {
   res.sendFile("index.html");
 });
 
-app.listen(3000, () => {
-  console.log("Website berjalan pada port 3000!");
+// Manual sync endpoint for testing
+app.get("/api/sync-holidays", async (req, res) => {
+  try {
+    console.log("Manual sync triggered...");
+    const result = await syncCurrentYear();
+    
+    if (result.success) {
+      res.json({
+        status: "OK",
+        message: "Holiday data synchronized successfully",
+        source: result.source,
+        count: result.count,
+        file: result.file
+      });
+    } else {
+      res.status(500).json({
+        status: "ERROR",
+        message: "Failed to sync holiday data",
+        error: result.error,
+        details: result
+      });
+    }
+  } catch (error) {
+    console.error("Sync error:", error);
+    res.status(500).json({
+      status: "ERROR",
+      message: "Error during sync operation",
+      error: error.message
+    });
+  }
+});
+
+// Setup daily cron job at 2:00 AM
+schedule.scheduleJob("0 2 * * *", async () => {
+  console.log("[CRON] Running daily holiday sync...");
+  try {
+    const result = await syncCurrentYear();
+    if (result.success) {
+      console.log(`[CRON] ✓ Sync completed: ${result.count} holidays from ${result.source}`);
+    } else {
+      console.error(`[CRON] ✗ Sync failed: ${result.error}`);
+    }
+  } catch (error) {
+    console.error("[CRON] ✗ Sync error:", error.message);
+  }
+});
+
+const PORT = process.env.PORT || 3008;
+
+app.listen(PORT, () => {
+  console.log(`Website berjalan pada port ${PORT}!`);
+  console.log("Daily holiday sync scheduled at 2:00 AM");
 });
