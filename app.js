@@ -58,9 +58,17 @@ app.get("/api", async (req, res) => {
         })
         .map(item =>{
           const tanggal = new Date(item.tanggal);
+          // Format date as YYYY-MM-DD with zero-padding
+          const year = tanggal.getFullYear();
+          const month = String(tanggal.getMonth() + 1).padStart(2, '0');
+          const day = String(tanggal.getDate()).padStart(2, '0');
+          const formattedDate = `${year}-${month}-${day}`;
+          
           return {
-            tanggal: item.tanggal,
+            holiday_date: formattedDate,
+            holiday_name: item.keterangan,
             tanggal_display: tanggal.toLocaleDateString('id-ID', options),
+            tanggal: item.tanggal,
             keterangan: item.keterangan,
             is_cuti: item.is_cuti
           }
@@ -70,9 +78,17 @@ app.get("/api", async (req, res) => {
         console.log("data dari file json");
         data = data.map(item => {
           const tanggal = new Date(item.tanggal);
+          // Format date as YYYY-MM-DD with zero-padding
+          const year = tanggal.getFullYear();
+          const month = String(tanggal.getMonth() + 1).padStart(2, '0');
+          const day = String(tanggal.getDate()).padStart(2, '0');
+          const formattedDate = `${year}-${month}-${day}`;
+          
           return {
-            tanggal: item.tanggal,
+            holiday_date: formattedDate,
+            holiday_name: item.keterangan,
             tanggal_display: tanggal.toLocaleDateString('id-ID', options),
+            tanggal: item.tanggal,
             keterangan: item.keterangan,
             is_cuti: item.is_cuti
           }
