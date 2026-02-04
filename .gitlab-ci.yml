@@ -1,0 +1,80 @@
+image: docker:latest
+
+stages:
+  - build
+  - deploy
+
+variables:
+  PROJECT_NAME: holiday-service
+  PROJECT_VERSION: "1.0"
+
+  CONTAINER_IMAGE: harbor.telkom.co.id/dcs-ira-telkomtesthouse/holiday-service
+  REPO_URL: harbor.telkom.co.id
+  REPO_USER: $HARBOR_USERNAME
+  REPO_PASS: $HARBOR_SECRET
+  OPENSHIFT_SERVER: https://api.mypaas.telkom.co.id:6443
+  OPENSHIFT_PROJECT: telkomtesthouse-rebuild-dev
+  OPENSHIFT_USER: $OC_USERNAME
+  OPENSHIFT_SECRET: $OC_PULL_SECRET
+  OPENSHIFT_TOKEN: $OC_TOKEN
+  ARTIFACT_FOLDER: "$CI_PROJECT_DIR"
+  DEPLOYMENT_NAME: holiday-service
+  IMAGESTREAM_NAME: holiday-service
+
+# services:
+#   - docker:dind
+
+build:
+  stage: build
+  # tags:
+  #   - dev
+  #   - docker
+  tags:
+  - tth
+  variables:
+    TZ: Asia/Jakarta
+    CONTAINER_RELEASE_IMAGE: $CONTAINER_IMAGE:$CI_COMMIT_REF_NAME
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "testing"'
+      variables:
+        CI_COMMIT_REF_NAME: latest
+    - if: '$CI_COMMIT_BRANCH == "release"'
+      variables:
+        CI_COMMIT_REF_NAME: release
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      variables:
+        CI_COMMIT_REF_NAME: production
+  script:
+  - docker login "$REPO_URL" --username "$REPO_USER" --password "$REPO_PASS"
+  - docker build --pull -f Dockerfile -t "$CONTAINER_RELEASE_IMAGE" .
+  - docker push "$CONTAINER_RELEASE_IMAGE"
+  environment:
+    name: $CI_COMMIT_BRANCH
+Deploy-to-OSH:
+  stage: deploy
+  tags:
+    - dev
+    - docker
+  variables:
+    CONTAINER_RELEASE_LATEST: $CONTAINER_IMAGE:$CI_COMMIT_REF_NAME
+  image:
+    name: openshift/origin-cli
+  before_script:
+    - oc login --token=$OPENSHIFT_TOKEN --server=$OPENSHIFT_SERVER --insecure-skip-tls-verify
+  script:
+    - oc project $OPENSHIFT_PROJECT
+    - oc secrets link default $OPENSHIFT_SECRET --for=pull
+    - oc import-image $IMAGESTREAM_NAME:$CI_COMMIT_REF_NAME --from=$CONTAINER_RELEASE_LATEST --confirm
+    - oc rollout latest deploymentconfig/$DEPLOYMENT_NAME
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "testing"'
+      variables:
+        CI_COMMIT_REF_NAME: latest
+    - if: '$CI_COMMIT_BRANCH == "release"'
+      variables:
+        CI_COMMIT_REF_NAME: release
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      variables:
+        CI_COMMIT_REF_NAME: production
+  environment:
+    name: $CI_COMMIT_BRANCH
