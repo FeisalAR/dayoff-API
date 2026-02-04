@@ -7,7 +7,7 @@ const querystring = require("querystring");
 const url = require("url");
 const express = require("express");
 const scraper = require("./services/scraper");
-const { syncCurrentYear } = require("./services/syncHolidays");
+const { syncCurrentYear, syncCurrentAndNextYear } = require("./services/syncHolidays");
 const schedule = require("node-schedule");
 const { promisify } = require("util");
 const readdirAsync = promisify(fs.readdir);
@@ -98,9 +98,8 @@ app.get("/api", async (req, res) => {
         res.json(data);
       }
     } else {
-      res.status(404).json({
-        message: "Data tidak tersedia.",
-      });
+      // Return empty array instead of 404 when data not found
+      res.json([]);
     }
   } catch (err) {
     console.error(err);
@@ -135,22 +134,31 @@ app.get("/", (req, res) => {
 app.get("/api/sync-holidays", async (req, res) => {
   try {
     console.log("Manual sync triggered...");
-    const result = await syncCurrentYear();
+    const results = await syncCurrentAndNextYear();
     
-    if (result.success) {
+    const bothSuccessful = results.currentYear.success && results.nextYear.success;
+    
+    if (bothSuccessful) {
       res.json({
         status: "OK",
-        message: "Holiday data synchronized successfully",
-        source: result.source,
-        count: result.count,
-        file: result.file
+        message: "Holiday data synchronized successfully for current and next year",
+        currentYear: {
+          source: results.currentYear.source,
+          count: results.currentYear.count,
+          file: results.currentYear.file
+        },
+        nextYear: {
+          source: results.nextYear.source,
+          count: results.nextYear.count,
+          file: results.nextYear.file
+        }
       });
     } else {
       res.status(500).json({
-        status: "ERROR",
-        message: "Failed to sync holiday data",
-        error: result.error,
-        details: result
+        status: "PARTIAL_ERROR",
+        message: "Some syncs failed",
+        currentYear: results.currentYear,
+        nextYear: results.nextYear
       });
     }
   } catch (error) {
@@ -165,13 +173,20 @@ app.get("/api/sync-holidays", async (req, res) => {
 
 // Setup daily cron job at 2:00 AM
 schedule.scheduleJob("0 2 * * *", async () => {
-  console.log("[CRON] Running daily holiday sync...");
+  console.log("[CRON] Running daily holiday sync for current and next year...");
   try {
-    const result = await syncCurrentYear();
-    if (result.success) {
-      console.log(`[CRON] ✓ Sync completed: ${result.count} holidays from ${result.source}`);
+    const results = await syncCurrentAndNextYear();
+    
+    if (results.currentYear.success) {
+      console.log(`[CRON] ✓ Current year sync completed: ${results.currentYear.count} holidays from ${results.currentYear.source}`);
     } else {
-      console.error(`[CRON] ✗ Sync failed: ${result.error}`);
+      console.error(`[CRON] ✗ Current year sync failed: ${results.currentYear.error}`);
+    }
+    
+    if (results.nextYear.success) {
+      console.log(`[CRON] ✓ Next year sync completed: ${results.nextYear.count} holidays from ${results.nextYear.source}`);
+    } else {
+      console.error(`[CRON] ✗ Next year sync failed: ${results.nextYear.error}`);
     }
   } catch (error) {
     console.error("[CRON] ✗ Sync error:", error.message);

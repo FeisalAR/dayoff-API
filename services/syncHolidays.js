@@ -45,8 +45,12 @@ function fetchData(url) {
  * Handles different field name variations
  */
 function normalizeHolidayData(data, source) {
-  if (!Array.isArray(data) || data.length === 0) {
-    throw new Error("Invalid or empty data array");
+  if (!Array.isArray(data)) {
+    throw new Error("Data is not an array");
+  }
+  
+  if (data.length === 0) {
+    return [];
   }
 
   return data.map((item) => {
@@ -104,8 +108,10 @@ function filterNationalHolidays(data) {
 
 /**
  * Sync holiday data for a specific year
+ * @param {number} year - The year to sync
+ * @param {boolean} allowEmpty - If true, save empty array when all APIs fail (for next year)
  */
-async function syncHolidayData(year) {
+async function syncHolidayData(year, allowEmpty = false) {
   console.log(`[${new Date().toISOString()}] Starting holiday sync for year ${year}...`);
 
   let holidayData = null;
@@ -116,7 +122,19 @@ async function syncHolidayData(year) {
     const primaryUrl = `${PRIMARY_API}?year=${year}`;
     console.log(`Fetching from primary API: ${primaryUrl}`);
     const rawData = await fetchData(primaryUrl);
+    
+    // Check if data is empty
+    if (!Array.isArray(rawData) || rawData.length === 0) {
+      throw new Error("Primary API returned empty data");
+    }
+    
     const filteredData = filterNationalHolidays(rawData);
+    
+    // Check if filtered data is empty
+    if (filteredData.length === 0) {
+      throw new Error("Primary API: No national holidays found after filtering");
+    }
+    
     holidayData = normalizeHolidayData(filteredData, "primary");
     source = "primary";
     console.log(`✓ Successfully fetched ${holidayData.length} holidays from primary API`);
@@ -128,23 +146,45 @@ async function syncHolidayData(year) {
       const backupUrl = `${BACKUP_API}?year=${year}`;
       console.log(`Fetching from backup API: ${backupUrl}`);
       const rawData = await fetchData(backupUrl);
-      holidayData = normalizeHolidayData(rawData, "backup");
+      
+      // Check if data is empty
+      if (!Array.isArray(rawData) || rawData.length === 0) {
+        throw new Error("Backup API returned empty data");
+      }
+      
+      // Filter national holidays for backup API as well
+      const filteredData = filterNationalHolidays(rawData);
+      
+      // Check if filtered data is empty
+      if (filteredData.length === 0) {
+        throw new Error("Backup API: No national holidays found after filtering");
+      }
+      
+      holidayData = normalizeHolidayData(filteredData, "backup");
       source = "backup";
       console.log(`✓ Successfully fetched ${holidayData.length} holidays from backup API`);
     } catch (backupError) {
       console.error(`✗ Backup API failed: ${backupError.message}`);
-      console.error("All APIs failed. Keeping existing data file.");
-      return {
-        success: false,
-        error: "All API sources failed",
-        primaryError: primaryError.message,
-        backupError: backupError.message
-      };
+      
+      // If allowEmpty is true, save empty array (for next year)
+      if (allowEmpty) {
+        console.log(`Saving empty array for year ${year} (next year fallback)`);
+        holidayData = [];
+        source = "empty";
+      } else {
+        console.error("All APIs failed. Keeping existing data file.");
+        return {
+          success: false,
+          error: "All API sources failed",
+          primaryError: primaryError.message,
+          backupError: backupError.message
+        };
+      }
     }
   }
 
   // Save to file
-  if (holidayData && holidayData.length > 0) {
+  if (holidayData !== null) {
     try {
       const dataDir = path.join(__dirname, "..", "data");
       const filePath = path.join(dataDir, `${year}.json`);
@@ -155,7 +195,7 @@ async function syncHolidayData(year) {
       // Write data
       await fs.writeFile(filePath, JSON.stringify(holidayData), "utf8");
       
-      console.log(`✓ Holiday data saved to ${filePath}`);
+      console.log(`✓ Holiday data saved to ${filePath} (${holidayData.length} items)`);
       return {
         success: true,
         source,
@@ -183,10 +223,42 @@ async function syncHolidayData(year) {
  */
 async function syncCurrentYear() {
   const currentYear = new Date().getFullYear();
-  return await syncHolidayData(currentYear);
+  return await syncHolidayData(currentYear, false);
+}
+
+/**
+ * Sync next year's holiday data (allows empty array if no data available)
+ */
+async function syncNextYear() {
+  const nextYear = new Date().getFullYear() + 1;
+  return await syncHolidayData(nextYear, true);
+}
+
+/**
+ * Sync both current and next year
+ */
+async function syncCurrentAndNextYear() {
+  console.log("=".repeat(60));
+  console.log("Starting sync for current and next year...");
+  console.log("=".repeat(60));
+  
+  const results = {
+    currentYear: await syncCurrentYear(),
+    nextYear: await syncNextYear()
+  };
+  
+  console.log("=".repeat(60));
+  console.log("Sync completed!");
+  console.log(`Current year: ${results.currentYear.success ? '✓' : '✗'} (${results.currentYear.count || 0} holidays)`);
+  console.log(`Next year: ${results.nextYear.success ? '✓' : '✗'} (${results.nextYear.count || 0} holidays)`);
+  console.log("=".repeat(60));
+  
+  return results;
 }
 
 module.exports = {
   syncHolidayData,
-  syncCurrentYear
+  syncCurrentYear,
+  syncNextYear,
+  syncCurrentAndNextYear
 };

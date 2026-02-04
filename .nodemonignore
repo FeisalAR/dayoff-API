@@ -1,0 +1,8 @@
+# Ignore data directory to prevent restart when holiday JSON files are updated
+data/
+data/*.json
+
+# Ignore other files that don't require restart
+*.log
+*.md
+.env
