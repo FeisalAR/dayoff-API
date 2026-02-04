@@ -30,9 +30,9 @@ USER node
 # Set environment variables (can be overridden by OpenShift secrets/configmaps)
 ENV NODE_ENV=production
 ENV TZ=Asia/Jakarta
-# ENV PORT=3008
-# ENV HOLIDAY_API_PRIMARY=https://hari-libur-api.vercel.app/api
-# ENV HOLIDAY_API_BACKUP=https://libur.deno.dev/api
+ENV PORT=3008
+ENV HOLIDAY_API_PRIMARY=https://hari-libur-api.vercel.app/api
+ENV HOLIDAY_API_BACKUP=https://libur.deno.dev/api
 
 # Expose port
 EXPOSE 3008
