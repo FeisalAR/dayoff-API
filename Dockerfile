@@ -21,8 +21,10 @@ RUN npm ci --omit=dev --fetch-timeout=600000 --fetch-retries=5
 # Copy application files
 COPY . .
 
-# Create data directory for holiday JSON files
-RUN mkdir -p data && chown -R node:node /usr/src/app
+# Create OpenShift-friendly writable app directory
+RUN mkdir -p data && \
+    chgrp -R 0 /usr/src/app && \
+    chmod -R g=u /usr/src/app
 
 # Switch to non-root user
 USER node
@@ -33,6 +35,7 @@ ENV TZ=Asia/Jakarta
 ENV PORT=3008
 ENV HOLIDAY_API_PRIMARY=https://hari-libur-api.vercel.app/api
 ENV HOLIDAY_API_BACKUP=https://libur.deno.dev/api
+ENV HOLIDAY_API_SECOND_BACKUP=https://tanggalmerah.upset.dev/api/holidays
 
 # Expose port
 EXPOSE 3008

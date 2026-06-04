@@ -7,7 +7,7 @@ const querystring = require("querystring");
 const url = require("url");
 const express = require("express");
 const scraper = require("./services/scraper");
-const { syncCurrentYear, syncCurrentAndNextYear } = require("./services/syncHolidays");
+const { syncCurrentYear, syncCurrentAndNextYear, resyncHolidayDataBySource } = require("./services/syncHolidays");
 const schedule = require("node-schedule");
 const { promisify } = require("util");
 const readdirAsync = promisify(fs.readdir);
@@ -166,6 +166,63 @@ app.get("/api/sync-holidays", async (req, res) => {
     res.status(500).json({
       status: "ERROR",
       message: "Error during sync operation",
+      error: error.message
+    });
+  }
+});
+
+app.get("/api/resync-holidays", async (req, res) => {
+  const query = url.parse(req.url).query;
+  const params = querystring.parse(query);
+  const year = params.year ? Number(params.year) : new Date().getFullYear();
+  const source = params.source;
+
+  if (!Number.isInteger(year) || year < 1000) {
+    return res.status(400).json({
+      status: "ERROR",
+      message: "Invalid year parameter"
+    });
+  }
+
+  if (typeof source === "undefined") {
+    return res.status(400).json({
+      status: "ERROR",
+      message: "Missing source parameter. Use 0 (primary), 1 (backup), or 2 (second backup)."
+    });
+  }
+
+  try {
+    console.log(`Manual forced sync triggered for year ${year} using source ${source}...`);
+    const result = await resyncHolidayDataBySource(year, source);
+
+    if (result.success) {
+      return res.json({
+        status: "OK",
+        message: "Holiday data re-synchronized successfully",
+        year,
+        source: result.source,
+        sourceIndex: result.sourceIndex,
+        count: result.count,
+        file: result.file
+      });
+    }
+
+    return res.status(502).json({
+      status: "ERROR",
+      message: "Holiday data re-sync failed. Existing local data was kept.",
+      year,
+      source: result.source,
+      sourceIndex: result.sourceIndex,
+      error: result.error,
+      keptExistingData: result.keptExistingData,
+      file: result.file,
+      count: result.count
+    });
+  } catch (error) {
+    console.error("Forced sync error:", error);
+    return res.status(500).json({
+      status: "ERROR",
+      message: "Error during forced sync operation",
       error: error.message
     });
   }
